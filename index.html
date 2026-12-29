@@ -1,0 +1,334 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Shelf Life expiry manager</title>
+<meta name="claude:search" content="Supermarket expiry date management prototype. Scan barcodes, record several expiry dates per product, see expired and near-expiry stock with days left, confirm shelf removal and assign shelves to staff. Has logins with Store Team, Management and Developer access, DD/MM/YY entry for handheld scanners, entry editing and master data upload.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* layout: top bar with division switch, tab row (bottom bar on phone), single content column */
+:root{--bg:#f3f6f4;--card:#fff;--fg:#12231b;--mute:#5d7168;--line:#dbe5df;--brand:#0b6b47;--on:#fff;--bad:#c22d2d;--hot:#b85a00;--warn:#765000;--ok:#1d7a46;--badbg:#fdeaea;--hotbg:#fff0e0;--warnbg:#ffe7a0;--okbg:#e4f5ea;--head:"Space Grotesk",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1612;--card:#16221c;--fg:#e8f1ec;--mute:#96aca1;--line:#293a31;--brand:#4cc98f;--on:#06231a;--bad:#ff8a80;--hot:#ffb066;--warn:#ecd060;--ok:#72d69a;--badbg:#3a1d1d;--hotbg:#38260f;--warnbg:#332d0e;--okbg:#14321f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1612;--card:#16221c;--fg:#e8f1ec;--mute:#96aca1;--line:#293a31;--brand:#4cc98f;--on:#06231a;--bad:#ff8a80;--hot:#ffb066;--warn:#ecd060;--ok:#72d69a;--badbg:#3a1d1d;--hotbg:#38260f;--warnbg:#332d0e;--okbg:#14321f;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif;line-height:1.45}
+.wrap{max-width:1240px;margin:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 96px;display:grid;gap:16px}
+h1,h2,h3{font-family:var(--head);margin:0}h1{font-size:24px;color:var(--brand)}h2{font-size:18px}h3{font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.between{justify-content:space-between}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 14px;min-height:42px}
+input,select{min-width:0;max-width:100%}button{cursor:pointer;font-weight:600}
+button.go{background:var(--brand);color:var(--on);border-color:var(--brand)}
+button[aria-pressed="true"]{background:var(--brand);color:var(--on);border-color:var(--brand)}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tile{text-align:left;padding:14px;border-radius:14px;border:2px solid transparent}
+.tile b{display:block;font:700 30px var(--head)}.tile span{font-size:13px}
+.tile[aria-pressed="true"]{border-color:currentColor;background:var(--b);color:var(--c)}
+.tile{background:var(--b);color:var(--c)}
+.expired{--c:var(--bad);--b:var(--badbg)}.near{--c:var(--warn);--b:var(--warnbg)}.safe{--c:var(--ok);--b:var(--okbg)}
+.item{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.tag{background:var(--b);color:var(--c);border-radius:8px;text-align:center;padding:8px 4px;font-size:11px;font-weight:600}
+.tag b{display:block;font:700 22px var(--head)}
+.mute{color:var(--mute);font-size:13px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute);min-width:0}label input,label select{color:var(--fg);font-size:15px;width:100%}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:12px;color:var(--mute)}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);min-width:120px}.bar i{background:var(--c)}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--fg);width:min(420px,calc(100% - 32px));padding:20px}
+.dmy{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.big{font-size:20px!important;text-align:center;min-height:52px}
+.check{display:flex;gap:8px;align-items:center;color:var(--fg)}.check input{width:auto;min-height:0}
+summary{cursor:pointer;display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between}summary::before{content:"▸"}details[open] summary::before{content:"▾"}summary>b:first-of-type{flex:1}details .scroll{margin-top:10px}
+.grid{font-size:13px}.grid th,.grid td{padding:8px 6px}.grid tr:nth-child(even) td{background:var(--bg)}.acts{display:flex;gap:6px;flex-wrap:nowrap}.acts button{padding:6px 10px;min-height:36px}
+.login{max-width:380px;width:100%;margin:auto;display:grid;gap:12px}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;width:max-content;max-width:90%;z-index:9}
+@media(max-width:640px){
+.item{grid-template-columns:72px minmax(0,1fr)}.item>button{grid-column:1/-1}
+#nav{overflow-x:auto;position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:8px max(8px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));flex-wrap:nowrap;z-index:5}
+#nav button{flex:1 0 auto;min-width:76px;padding:8px 2px;font-size:13px}}
+
+table{width:auto;font-size:13px}
+th,td{padding:4px 6px;line-height:1.25;vertical-align:middle}th{font-size:11px;white-space:normal;vertical-align:bottom}
+.grid th,.grid td{padding:3px 5px}.grid tr:nth-child(even) td{background:none}
+.grid .sub{display:none}
+.grid .sub td{white-space:normal;overflow-wrap:anywhere;border-bottom:0;padding-top:6px;font-size:11px;color:var(--mute)}.grid .sub b{font-size:12px;color:var(--fg);margin-right:4px}
+.grid tr.data td:first-of-type,.grid tr.sub td{box-shadow:inset 4px 0 0 var(--c);padding-left:8px}
+.grid tr.data td.wide:first-of-type{box-shadow:inset 4px 0 0 var(--c)}
+.bar i.near{background:#e8a400}.grid tr.near.sub td,.grid tr.near.data td:first-of-type{box-shadow:inset 4px 0 0 #e8a400}
+.st{display:inline-block;background:var(--b);color:var(--c);border-radius:4px;padding:1px 4px;font-size:10px;font-weight:700;white-space:nowrap}
+.st small{font-weight:600}
+.grid button{min-height:40px;min-width:40px;padding:2px 6px;font-size:12px;line-height:1.1;border-radius:8px;white-space:normal}
+.grid button.take{max-width:58px}
+.err{color:var(--bad);font-size:13px;font-weight:600;margin:4px 0 0}
+input[aria-invalid="true"]{border:2px solid var(--bad);background:var(--badbg)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.chips button{min-height:40px;padding:4px 10px;font-size:12px}
+@media(max-width:899px){.grid{width:100%}.grid .wide{display:none}.grid .sub{display:table-row}}
+@media(max-width:640px){.card{padding:10px 6px}table{font-size:12px}.grid th,.grid td{padding-left:2px;padding-right:2px}.grid th{font-size:10px}.tile{padding:8px 4px;text-align:center}.tile b{font-size:24px}.tile span{font-size:11px}}
+@media(max-width:359px){.card{padding:8px 3px}.grid th,.grid td{padding-left:1px;padding-right:1px;font-size:11px}.grid tr.data td:first-of-type,.grid tr.sub td{padding-left:6px}.grid th{font-size:9px}.st{font-size:9px;padding:1px 2px}}
+</style>
+<div class="wrap">
+  <header class="row between">
+    <div><h1>Shelf Life</h1><div class="mute">Demo with sample data</div></div>
+    <div class="row" id="who-am-i"></div>
+  </header>
+  <div class="row" id="ctx"></div>
+  <nav class="row" id="nav"></nav>
+  <main id="main" style="display:grid;gap:16px;min-width:0"></main>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
+const left=s=>Math.round((Date.parse(s)-Date.parse(iso(new Date())))/864e5);
+const nice=s=>new Date(s+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const KEY='shelflife-v3';
+const short=s=>s.slice(8)+'/'+s.slice(5,7)+'/'+s.slice(0,4);
+function seed(){
+ const stores=Array.from({length:10},(_,i)=>'Store '+String(i+1).padStart(2,'0'));
+ const products={'6290001000011':'Fresh milk 1 L','6290001000028':'Greek yoghurt 500 g','6290001000035':'Sliced bread','6290001000042':'Chicken sausages 340 g','6290001000059':'Orange juice 1.5 L','6290001000066':'Cheddar cheese 200 g'};
+ const codes=Object.keys(products),shelves=Object.fromEntries(stores.map((x,i)=>[x,['Dairy','Bakery','Chiller','Drinks'].map(c=>c+' '+(i+1)+'ABCD'[['Dairy','Bakery','Chiller','Drinks'].indexOf(c)])])),
+ team=['Aisha Omar Maria Joseph','Rahul Fatima Ahmed Grace','Priya Bilal Ana Kiran','Sameer Noor Liza Arjun','Hassan Divya Mark Salma','Imran Joy Ravi Huda','Farah Vijay Rose Tariq','Deepa Yusuf Carla Manoj','Zara Anil Faith Khalid','Nadia Suresh Ivy Adam'],
+ staff=Object.fromEntries(stores.map((x,i)=>[x,team[i].split(' ')]));
+ if(!staff['Store 03'].includes('Rahul'))staff['Store 03'].push('Rahul');
+ const batches=[];let id=1;const days=[-4,-1,2,5,12,21,28,45,90,0,8,60];
+ stores.forEach((s,si)=>days.slice(0,si?5+si%4:12).forEach((d,i)=>{const k=(i+si)%6;batches.push({id:id++,store:s,code:codes[i<2?0:k],shelf:shelves[s][(i<2?0:k)%4],qty:3+(i*5+si)%20,exp:plus(d+(si?(i+si)%3:0)),by:staff[s][(i+si)%4]})}));
+ const users=[{u:'dev',p:'1111',name:'Developer',role:'Developer',stores:[],on:true},{u:'manager',p:'2222',name:'Sara',role:'Management',stores:[...stores],on:true},{u:'store',p:'3333',name:'Aisha',role:'Store Team',stores:['Store 01'],on:true},{u:'store2',p:'4444',name:'Rahul',role:'Store Team',stores:['Store 02','Store 03'],on:true}];
+ return{stores,products,batches,shelves,users,staff,assign:Object.fromEntries(stores.map(s=>[s,Object.fromEntries(shelves[s].map((h,i)=>[h,staff[s][i]]))])),log:[],edits:[],alerts:[30,15,7,3,1],nid:id}
+}
+let db;try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+db=db||seed();db.old||={};
+const SAMPLE={'6290001000011':['PCS',4.5,'Sample Dairy Co'],'6290001000028':['PCS',6,'Sample Dairy Co'],'6290001000035':['PKT',3.25,'Sample Bakery'],'6290001000042':['PKT',11.75,'Sample Foods'],'6290001000059':['BTL',8,'Sample Beverages'],'6290001000066':['PCS',9.5,'Sample Dairy Co']};
+if(!db.info){db.info={};for(const [c,[uom,cost,sup]] of Object.entries(SAMPLE))db.info[c]={uom,cost,sup}}
+const meta=c=>db.info[c]||{uom:'',cost:null,sup:''};
+const money=n=>n==null?'-':n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ALL='All stores';
+const pname=c=>db.products[c]||db.old[c]||c;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}};
+let last='',rep='all',me=null,tab='',store=ALL,filter='all',q='',who='all',editUser='',timer,ses=null;
+const loginStaff=st=>db.users.filter(u=>u.on&&u.role==='Store Team'&&u.stores.includes(st)).map(u=>u.name);
+const names=st=>[...new Set([...(db.staff[st]||[]),...loginStaff(st)])];
+const racks=st=>db.shelves[st]||[];
+const ROLES={'Store Team':['Scan','Dashboard','Report','Shelves','History'],'Management':['Dashboard','Scan','Report','Shelves','History'],'Developer':['Dashboard','Scan','Report','Shelves','History','Users','Master data','Stores','Settings']};
+db.alerts||=[30,15,7,3,1];
+const stat=b=>{const d=left(b.exp);return d<0?'expired':d<=Math.max(...db.alerts)?'near':'safe'};
+const LBL={expired:'EXPIRED',near:'NEAR EXPIRY',safe:'SAFE'};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._);t._=setTimeout(()=>t.hidden=true,2600)};
+const opts=(a,s)=>a.map(x=>`<option ${x===s?'selected':''}>${esc(x)}</option>`).join('');
+const person=b=>db.assign[b.store]?.[b.shelf]||'Unassigned';
+const mine=()=>db.stores.filter(s=>me.role==='Developer'||me.stores.includes(s));
+const inView=r=>store===ALL?mine().includes(r.store):r.store===store;
+const scope=()=>db.batches.filter(inView);
+const dmy=(p,v)=>`<div><div class="mute">Expiry date</div><div class="dmy">${[['DD','Date',2],['MM','Month',2],['YY','Year',4]].map(([k,l,len],i)=>`<label>${l}<input id="${p}${k}" class="big dt" inputmode="numeric" maxlength="${len}" placeholder="${l}" value="${v?[v.slice(8),v.slice(5,7),v.slice(0,4)][i]:''}" required></label>`).join('')}</div><p class="err" id="${p}err" role="alert" hidden></p></div>`;
+function readDate(p){const [d,m,y]=['DD','MM','YY'].map(k=>$('#'+p+k).value.trim());if(!/^\d{1,2}$/.test(d)||!/^\d{1,2}$/.test(m)||!/^(\d{2}|20\d{2})$/.test(y))return null;const x=new Date(y.length===2?2000+ +y:+y,m-1,+d);return x.getDate()==d&&x.getMonth()==m-1?iso(x):null}
+const MONTHS='January February March April May June July August September October November December'.split(' ');
+function entryErrors(p,qid){
+ const [d,m,y,n]=[p+'DD',p+'MM',p+'YY',qid].map(i=>$('#'+i).value.trim()),num=(v,max)=>/^\d{1,2}$/.test(v)&&+v>=1&&+v<=max;
+ const e={DD:!d?'Enter the Date.':num(d,31)?'':'Date must be 1 to 31.',MM:!m?'Enter the Month.':num(m,12)?'':'Month must be 1 to 12.',YY:!y?'Enter the Year.':/^(\d{2}|20\d{2})$/.test(y)?'':'Year must be 26 or 2026 style.',date:'',qty:!n?'Enter the Quantity.':/^\d+$/.test(n)&&+n>0?'':'Quantity must be a whole number, 1 or more.'};
+ if(!e.DD&&!e.MM&&!e.YY&&!readDate(p)){const year=y.length===2?2000+ +y:+y;e.date=`${d}/${m}/${year} is not a real date. ${MONTHS[m-1]} ${year} has ${new Date(year,m,0).getDate()} days.`}
+ return{e,v:{DD:d,MM:m,YY:y,qty:n}}}
+function paint(form){
+ const [p,qid]=form.id==='add'?['x','qty']:['e','eq'],{e,v}=entryErrors(p,qid),tried=!!form.dataset.tried;
+ // while typing, only complain about a field once it is clearly complete
+ const show={DD:e.DD&&(tried||v.DD.length===2),MM:e.MM&&(tried||v.MM.length===2),YY:e.YY&&(tried||v.YY.length===4),date:e.date&&(tried||v.YY!=='20'),qty:e.qty&&(tried||v.qty!=='')};
+ const first=['DD','MM','YY','date'].find(k=>show[k]),set=(id,msg)=>{const x=$('#'+id);x.textContent=msg;x.hidden=!msg};
+ set(p+'err',first?e[first]:'');set(qid+'err',show.qty?e.qty:'');
+ for(const k of ['DD','MM','YY'])$('#'+p+k).setAttribute('aria-invalid',!!(show[k]||first==='date'));
+ $('#'+qid).setAttribute('aria-invalid',!!show.qty)}
+function checkForm(form){
+ const [p,qid]=form.id==='add'?['x','qty']:['e','eq'],{e}=entryErrors(p,qid);form.dataset.tried=1;paint(form);
+ const bad=['DD','MM','YY','date','qty'].find(k=>e[k]);if(!bad)return true;
+ const el=$('#'+(bad==='qty'?qid:p+(bad==='date'?'DD':bad)));el.focus();el.select();return false}
+const qtyField=(id,value)=>`<div><label>Quantity<input id="${id}" class="big" inputmode="numeric" autocomplete="off" enterkeyhint="done" value="${value}"></label><p class="err" id="${id}err" role="alert" hidden></p></div>`;
+
+// batch table shared by Dashboard and Scan
+const within=()=>[...db.alerts].sort((a,b)=>a-b);
+const badge=b=>{const s=stat(b),d=left(b.exp);return `<span class="st ${s}">${LBL[s]}${s==='near'?` <small>≤${within().find(a=>d<=a)}d</small>`:''}</span>`};
+const matches=(b,f)=>f==='all'||(f[0]==='d'?stat(b)==='near'&&left(b.exp)<=+f.slice(1):stat(b)===f);
+const fname=f=>f==='all'?'All batches':f[0]==='d'?`Near expiry, within ${f.slice(1)} days`:LBL[f];
+function batchTable(list,showStore){
+ return `<div class="scroll"><table class="grid"><tr><th class="wide">Product</th><th class="wide">Barcode</th>${showStore?'<th class="wide">Store</th>':''}<th class="wide">Shelf</th><th>Expiry date</th><th>Days left</th><th>Qty</th><th>UoM</th><th>Action</th><th>Take action</th><th class="wide">Shelf staff</th><th class="wide">Scanned by</th></tr>${list.map(b=>{const s=stat(b),by=esc(b.by)+(b.on?' · '+short(b.on):'');return `<tr class="sub ${s}"><td colspan="6"><b>${esc(pname(b.code))}</b>${esc(b.code)}${showStore?' · '+esc(b.store):''} · ${esc(b.shelf)} · Staff: ${esc(person(b))} · Scanned: ${by}</td></tr><tr class="data ${s}"><td class="wide"><b>${esc(pname(b.code))}</b></td><td class="wide">${esc(b.code)}</td>${showStore?`<td class="wide">${esc(b.store)}</td>`:''}<td class="wide">${esc(b.shelf)}</td><td>${short(b.exp)}<br>${badge(b)}</td><td><b>${left(b.exp)}</b></td><td>${b.qty}</td><td>${esc(meta(b.code).uom||'-')}</td><td><button type="button" data-edit="${b.id}">Edit</button></td><td>${s!=='safe'?`<button type="button" data-remove="${b.id}" class="take ${s==='expired'?'go':''}">Take action</button>`:'–'}</td><td class="wide">${esc(person(b))}</td><td class="wide">${by}</td></tr>`}).join('')}</table></div>`}
+function scanBatches(code){
+ const l=db.batches.filter(b=>b.store===store&&b.code===code).sort((a,b)=>a.exp.localeCompare(b.exp));
+ return code&&db.products[code]?`<section class="card"><h2>Batches of ${esc(pname(code))}</h2><p class="mute">${esc(code)} · ${l.length} saved in ${esc(store)}</p>${l.length?batchTable(l,false):''}</section>`:''}
+
+function tiles(list){return `<div class="tiles">${Object.keys(LBL).map(k=>{const l=list.filter(b=>stat(b)===k);return `<button class="tile ${k}" data-f="${k}" aria-pressed="${filter===k}"><b>${l.length}</b><span>${LBL[k]}<br>${l.reduce((n,b)=>n+b.qty,0)} units</span></button>`}).join('')}</div><div class="chips"><span class="mute">Alerts:</span>${within().map(a=>`<button data-f="d${a}" aria-pressed="${filter==='d'+a}">≤${a} day${a>1?'s':''} (${list.filter(b=>matches(b,'d'+a)).length})</button>`).join('')}</div>`}
+function items(list,showStore){
+ list=list.filter(b=>matches(b,filter)&&(who==='all'||person(b)===who)&&hit(pname(b.code),b.code,b.shelf)).sort((a,b)=>a.exp.localeCompare(b.exp));
+ return list.length?batchTable(list,showStore):'<p class="mute">No batches match. Choose another filter or scan a product.</p>'
+}
+const listCard=(list,showStore)=>`<section class="card"><div class="row between"><h2>${fname(filter)}</h2><div class="row"><input id="q" type="search" placeholder="Barcode, product or shelf" value="${esc(q)}" aria-label="Search"><button data-f="all">Show all</button></div></div><div id="list">${items(list,showStore)}</div></section>`;
+function removed(list){return `<section class="card"><h2>Removal history</h2>${list.length?`<div class="scroll"><table><tr><th>Date</th><th>Store</th><th>Product</th><th>Expiry</th><th>Qty</th><th>Action</th><th>By</th></tr>${list.map(r=>`<tr><td>${nice(r.on)}</td><td>${esc(r.store)}</td><td>${esc(pname(r.code))}</td><td>${nice(r.exp)}</td><td>${r.qty}</td><td>${esc(r.action)}</td><td>${esc(r.by)}</td></tr>`).join('')}</table></div>`:'<p class="mute">Nothing removed yet. Use Take action on an expired batch.</p>'}</section>`}
+
+function historyRows(){const m=r=>hit(r.code,pname(r.code)),l=db.log.filter(r=>inView(r)&&m(r)),e=db.edits.filter(r=>inView(r)&&m(r)),none=q.trim()?'No entries match this search.':'';
+ const table=(h,rows,empty)=>rows.length?`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`:`<p class="mute">${empty}</p>`;
+ return `<section class="card"><h2>Removals</h2>${table(['Date','Store','Barcode','Product','Expiry','Qty','Action','Removed by'],l.map(r=>[short(r.on),r.store,r.code,pname(r.code),short(r.exp),r.qty,r.action,r.by]),none||'Nothing removed yet.')}</section><section class="card"><h2>Corrections</h2>${table(['Date','Store','Barcode','Product','Before','After','By'],e.map(r=>[short(r.on),r.store,r.code,pname(r.code),r.before,r.after,r.by]),none||'No entries have been edited.')}</section>`}
+function history(){return `<section class="card">${searchBox('Barcode or product name')}</section><div id="results" style="display:grid;gap:16px">${historyRows()}</div>`}
+const pickStore=what=>`<section class="card"><h2>Choose a store</h2><p class="mute">Select one store at the top to ${what}.</p></section>`;
+function risk(){return `<section class="card"><h2>Stores by risk</h2><div class="scroll"><table><tr><th>Store</th><th>Expired</th><th>Near expiry</th><th>Safe</th><th>Mix</th></tr>${mine().map(s=>{const l=db.batches.filter(b=>b.store===s),n=k=>l.filter(b=>stat(b)===k).length;return{s,n}}).sort((a,b)=>b.n('expired')-a.n('expired')||b.n('near')-a.n('near')).map(({s,n})=>`<tr><td><button data-open="${esc(s)}">${esc(s)}</button></td>${Object.keys(LBL).map(k=>`<td>${n(k)}</td>`).join('')}<td><div class="bar">${Object.keys(LBL).map(k=>`<i class="${k}" style="flex:${n(k)}" title="${LBL[k]}: ${n(k)}"></i>`).join('')}</div></td></tr>`).join('')}</table></div></section>`}
+const total=l=>l.reduce((n,b)=>n+(meta(b.code).cost||0)*b.qty,0);
+const groups=()=>{const m={};scope().filter(b=>matches(b,rep)&&hit(b.code,pname(b.code),meta(b.code).sup||'No supplier')).sort((a,b)=>a.exp.localeCompare(b.exp)).forEach(b=>(m[meta(b.code).sup||'No supplier']||=[]).push(b));return Object.entries(m).sort((a,b)=>total(b[1])-total(a[1]))};
+const COLS=['Barcode','Product Name','UoM','Qty','Cost (AED)','Total cost (AED)','Expiry date'];
+const cells=b=>{const x=meta(b.code);return[b.code,pname(b.code),x.uom||'-',b.qty,money(x.cost),money(x.cost==null?null:x.cost*b.qty),short(b.exp)]};
+const hit=(...v)=>v.join(' ').toLowerCase().includes(q.trim().toLowerCase());
+const searchBox=label=>`<input id="q" type="search" placeholder="${label}" aria-label="${label}" value="${esc(q)}">`;
+function reportRows(){const g=groups(),all=g.flatMap(x=>x[1]),many=store===ALL,missing=all.filter(b=>meta(b.code).cost==null).length;
+ return `<p class="card" style="margin:0"><b>${g.length}</b> suppliers · <b>${all.reduce((n,b)=>n+b.qty,0)}</b> qty · total cost <b>AED ${money(total(all))}</b>${missing?`<br><span class="mute">${missing} entries have no cost and are not in the total.</span>`:''}</p>`+
+  (g.map(([sup,l])=>`<details class="card" ${q.trim()?'open':''}><summary><b>${esc(sup)}</b><span class="mute">${l.length} entries · ${l.reduce((n,b)=>n+b.qty,0)} qty</span><b>AED ${money(total(l))}</b></summary><div class="scroll"><table class="grid"><tr>${many?'<th class="wide">Store</th>':''}<th class="wide">Barcode</th><th class="wide">Product Name</th><th>Expiry date</th><th>Days left</th><th>Qty</th><th>UoM</th><th>Cost (AED)</th><th>Total (AED)</th></tr>${l.map(b=>{const [code,name,uom,qty,cost,tot,exp]=cells(b),s=stat(b);return `<tr class="sub ${s}"><td colspan="6"><b>${esc(name)}</b>${esc(code)}${many?' · '+esc(b.store):''}</td></tr><tr class="data ${s}">${many?`<td class="wide">${esc(b.store)}</td>`:''}<td class="wide">${esc(code)}</td><td class="wide">${esc(name)}</td><td>${exp}<br>${badge(b)}</td><td><b>${left(b.exp)}</b></td><td>${qty}</td><td>${esc(uom)}</td><td>${cost}</td><td>${tot}</td></tr>`}).join('')}</table></div></details>`).join('')||'<p class="mute">No scanned stock matches this filter.</p>')}
+const V={
+ 'Report'(){return `<section class="card"><h2>Supplier report</h2><p class="mute">Scanned stock not yet removed, ${esc(store===ALL?'all your stores':store)}</p><div class="row between"><label>Show<select id="rep">${[['all','All stock'],...Object.entries(LBL),...within().map(a=>['d'+a,fname('d'+a)])].map(([v,n])=>`<option value="${v}" ${v===rep?'selected':''}>${n}</option>`).join('')}</select></label>${searchBox('Barcode, product or supplier')}<button id="repcsv">Copy report for Excel</button><button id="reppdf">Export PDF</button></div></section><div id="results" style="display:grid;gap:16px">${reportRows()}</div>`},
+ 'Scan'(){if(store===ALL)return pickStore('scan products');return `<section class="card"><form id="add" class="form" style="grid-template-columns:minmax(0,1fr)" novalidate>
+ ${ses?`<div class="row between"><span>Scanned by <b>${esc(ses.by)}</b><br>Shelf <b>${esc(ses.shelf)}</b> · Date <b>${short(ses.on)}</b></span><button type="button" id="details">Change</button></div>`:'<button type="button" id="details">Enter scan details</button>'}
+ <label>Barcode<input id="code" class="big" placeholder="Scan now" autocomplete="off" enterkeyhint="next" required></label>
+ <div id="info" class="mute" role="status">Scan a product to start.</div>
+ ${dmy('x')}
+ ${qtyField('qty','')}
+ <button class="go big">Save</button></form>
+ <p class="mute">Barcodes you can try: ${Object.keys(db.products).slice(0,3).map(esc).join(', ')}</p></section><div id="batches">${scanBatches(last)}</div>`},
+ 'Dashboard'(){const l=scope(),all=store===ALL;if(all)who='all';return tiles(l)+`<div class="row"><button class="go" data-tab="Scan">Scan product</button>${all?'':`<label class="row">Shelf staff <select id="who"><option value="all">Everyone</option>${opts(names(store),who)}</select></label>`}<button id="csv">Copy report for Excel</button></div>`+(all?risk():'')+listCard(l,all)},
+ 'Shelves'(){if(store===ALL)return pickStore('assign shelves');
+ const chip=(kind,x,keep)=>`<span class="row">${esc(x)}${keep?'':`<button type="button" data-drop="${kind}" data-name="${esc(x)}" aria-label="Remove ${esc(x)}">×</button>`}</span>`;
+ return `<section class="card"><h2>Shelves, ${esc(store)}</h2><div class="form" style="margin-block:12px">${racks(store).map(h=>`<label>${esc(h)}<select data-shelf="${esc(h)}"><option value="">Unassigned</option>${opts(names(store),db.assign[store]?.[h])}</select></label>`).join('')||'<p class="mute">No shelves yet. Add the first one below.</p>'}</div><form id="addshelf" class="row"><input id="hname" placeholder="New shelf name" required aria-label="New shelf name"><button>Add shelf</button></form><p class="mute">Remove a shelf</p><div class="row" style="gap:16px">${racks(store).map(h=>chip('shelf',h)).join('')}</div></section>
+ <section class="card"><h2>Staff, ${esc(store)}</h2><div class="row" style="gap:16px;margin-block:12px">${names(store).map(n=>chip('staff',n,loginStaff(store).includes(n))).join('')}</div><form id="addstaff" class="row"><input id="sname" placeholder="New staff name" required aria-label="New staff name"><button>Add staff</button></form></section>`},
+ 'History':history,
+ 'Users'(){const u=db.users.find(x=>x.u===editUser);return `<section class="card"><h2>Users and access</h2><div class="scroll"><table><tr><th>Name</th><th>Username</th><th>Division</th><th>Stores</th><th>Status</th><th></th></tr>${db.users.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.u)}</td><td>${x.role}</td><td>${x.role==='Developer'?'All':x.stores.length>2?x.stores.length+' stores':esc(x.stores.join(', '))}</td><td>${x.on?'Active':'Blocked'}</td><td><button data-user="${esc(x.u)}">Edit</button></td></tr>`).join('')}</table></div></section>
+ <section class="card"><h2>${u?'Edit '+esc(u.name):'Add user'}</h2><form id="user" class="form"><label>Name<input id="uname" value="${esc(u?.name||'')}" required></label><label>Username<input id="ulogin" value="${esc(u?.u||'')}" ${u?'readonly':''} autocapitalize="none" required></label><label>${u?'New PIN (blank keeps current)':'PIN'}<input id="upin" inputmode="numeric" minlength="4" ${u?'':'required'}></label><label>Division<select id="urole">${opts(Object.keys(ROLES),u?.role||'Store Team')}</select></label><label>Access<select id="uon"><option value="1">Active</option><option value="0" ${u&&!u.on?'selected':''}>Blocked</option></select></label>
+ <fieldset style="grid-column:1/-1;border:1px solid var(--line);border-radius:10px"><legend>Store access</legend><div class="row">${db.stores.map(s=>`<label class="check"><input type="checkbox" name="us" value="${esc(s)}" ${u?.stores.includes(s)?'checked':''}>${esc(s)}</label>`).join('')}</div></fieldset><button class="go">${u?'Save changes':'Add user'}</button>${u?'<button type="button" data-user="">Cancel</button>':''}</form></section>`},
+ 'Master data'(){return `<section class="card"><h2>Upload products</h2><p class="mute">Save your Excel list as CSV with five columns in this order: Barcode, Product Name, UoM, Cost, Supplier Name. Format the barcode column as Number with no decimals first.</p><label class="check" style="margin-bottom:10px"><input id="replace" type="checkbox" checked>Replace the current list (only barcodes in this file can be scanned)</label><input id="file" type="file" accept=".csv,.txt" aria-label="Product CSV file"><div class="mute" id="result"></div></section><section class="card"><h2>Products (${Object.keys(db.products).length})</h2><div class="scroll" style="max-height:360px;overflow:auto"><table><tr><th>Barcode</th><th>Product Name</th><th>UoM</th><th>Cost (AED)</th><th>Supplier Name</th></tr>${Object.entries(db.products).slice(0,200).map(([c,n])=>`<tr><td>${esc(c)}</td><td>${esc(n)}</td><td>${esc(meta(c).uom)}</td><td>${money(meta(c).cost)}</td><td>${esc(meta(c).sup)}</td></tr>`).join('')}</table></div></section>`},
+ 'Stores'(){return `<section class="card"><h2>Stores (${db.stores.length})</h2>${db.stores.map((s,i)=>`<form class="row rename" data-i="${i}" style="margin-top:10px"><input id="rn${i}" value="${esc(s)}" required aria-label="Name of ${esc(s)}"><button>Save name</button><span class="mute">${db.batches.filter(b=>b.store===s).length} active batches</span></form>`).join('')}</section><section class="card"><h2>Add store</h2><form id="addstore" class="row"><input id="stname" placeholder="New store name" required aria-label="New store name"><button class="go">Add store</button></form></section>`},
+ 'Settings'(){return `<section class="card"><h2>Alert days</h2><form id="set" class="form"><label>Near expiry alerts, in days<input id="al" inputmode="numeric" value="${[...db.alerts].sort((a,b)=>b-a).join(', ')}"></label><button class="go">Save alert days</button></form></section><section class="card"><h2>Demo data</h2><button id="reset">Reset sample data</button></section>`}
+};
+function render(){
+ if(me){me=db.users.find(x=>x.u===me.u&&x.on)||null}
+ if(!me){$('#who-am-i').innerHTML=$('#nav').innerHTML=$('#ctx').innerHTML='';
+  $('#main').innerHTML=`<section class="card login"><h2>Sign in</h2><form id="login" class="form" style="grid-template-columns:minmax(0,1fr)"><label>Username<input id="lu" autocapitalize="none" autocomplete="off" required></label><label>PIN<input id="lp" type="password" inputmode="numeric" autocomplete="off" required></label><button class="go">Sign in</button></form><p class="mute">Demo sign-ins (username / PIN)<br>Store Team: store / 3333<br>Management: manager / 2222<br>Developer: dev / 1111</p></section>`;return}
+ if(!ROLES[me.role].includes(tab))tab=ROLES[me.role][0];
+ const list=mine(),choices=me.role==='Store Team'?list:[ALL,...list];if(!choices.includes(store))store=choices[0]||'';
+ $('#who-am-i').innerHTML=(choices.length>1?`<select id="store" aria-label="Store">${choices.map(c=>`<option value="${esc(c)}" ${c===store?'selected':''}>${c===ALL?'All stores (consolidated)':esc(c)}</option>`).join('')}</select>`:`<b>${esc(store)}</b>`)+`<span class="mute">${esc(me.name)} · ${me.role}</span><button id="out">Sign out</button>`;
+ window.ShelfAndroid?.sync(JSON.stringify(db.batches.filter(b=>mine().includes(b.store)).map(b=>({id:b.id,n:pname(b.code),s:b.store,e:b.exp}))));
+ $('#nav').innerHTML=ROLES[me.role].map(t=>`<button data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
+ $('#ctx').innerHTML='';
+ $('#main').innerHTML=me.role==='Store Team'&&!store?'<p>No store is assigned to you. Ask the developer for access.</p>':V[tab]();
+ if(tab==='Scan'&&store&&store!==ALL){if(ses?.store!==store){ses=null;$('#main').innerHTML=V[tab]();askDetails()}else $('#code')?.focus()}
+}
+function askDetails(){
+ if(!racks(store).length){toast('Add a shelf for this store in the Shelves tab first');return}
+ $('#dlg').innerHTML=`<h2>Scan details</h2><p class="mute">${esc(store)}</p><form id="start" class="form" style="grid-template-columns:minmax(0,1fr)"><label>Scanned by<select id="sby" required><option value="">Choose a name</option>${opts(names(store),ses?.by||(me.role==='Store Team'?me.name:''))}</select></label><label>Shelf name<select id="sshelf" required><option value="">Choose a shelf</option>${opts(racks(store),ses?.shelf)}</select></label><label>Date<input id="sdate" type="date" max="${plus(0)}" value="${ses?.on||plus(0)}" required></label><button class="go">Start scanning</button><button type="button" id="cancel">Cancel</button></form>`;
+ if(!$('#dlg').open)$('#dlg').showModal();
+}
+function found(){
+ const el=$('#code'),c=el.value.trim();if(!c)return;const n=db.products[c],info=$('#info');
+ if(!n){info.innerHTML=`<div class="tag expired" style="font-size:16px;padding:12px">Barcode not in file<br>${esc(c)}</div>`;el.focus();el.select();return}
+ $('#batches').innerHTML=scanBatches(c);
+ info.innerHTML=`<h3 style="color:var(--fg)">${esc(n)}</h3>${esc([meta(c).uom,meta(c).sup].filter(Boolean).join(' · '))}`;
+ $('#xDD').focus();
+}
+function dialog(b,html){$('#dlg').innerHTML=`<h2>${esc(pname(b.code))}</h2><p class="mute">${esc(b.shelf)} · expires ${short(b.exp)} · ${b.qty} units</p>`+html;$('#dlg').showModal()}
+document.addEventListener('click',e=>{
+ const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+ if(t.id==='out'){last='';me=null;ses=null;tab='';filter=who='all';q=editUser=''}
+ else if(d.tab){q='';tab=d.tab;editUser='';if(tab==='Scan')ses=null}
+ else if(t.id==='details'){askDetails();return}
+ else if(d.drop){const n=d.name;if(d.drop==='shelf'){if(db.batches.some(b=>b.store===store&&b.shelf===n))return toast('This shelf still has stock. Move or remove it first.');db.shelves[store]=racks(store).filter(x=>x!==n);delete db.assign[store]?.[n]}else{db.staff[store]=db.staff[store].filter(x=>x!==n);for(const h in db.assign[store])if(db.assign[store][h]===n)db.assign[store][h]=''}ses=null;save()}
+ else if(d.f){filter=filter===d.f?'all':d.f;if(me.role==='Management')tab='All items'}
+ else if(d.user!==undefined){editUser=d.user}
+ else if(d.open){store=d.open}
+ else if(d.remove){const b=db.batches.find(x=>x.id==d.remove),x=left(b.exp)<0;
+  dialog(b,`<form id="rm" data-id="${b.id}" class="form" style="grid-template-columns:1fr"><label>What did you do?<select id="act" required><option value="">Choose an action</option>${opts(x?['Removed from shelf','Returned to supplier']:['Removed from shelf','Returned to supplier','Sold out','Discounted and removed'])}</select></label><label id="rbywrap" hidden>Removed by<select id="rby"><option value="">Choose a name</option>${opts(names(b.store))}</select></label><label>Quantity<input id="rq" type="number" min="1" max="${b.qty}" value="${b.qty}" required></label><button class="go">Confirm removal</button><button type="button" id="cancel">Cancel</button></form>`);return}
+ else if(d.edit){const b=db.batches.find(x=>x.id==d.edit);
+  dialog(b,`<form id="fix" data-id="${b.id}" class="form" style="grid-template-columns:minmax(0,1fr)" novalidate>${dmy('e',b.exp)}${qtyField('eq',b.qty)}<label>Shelf<select id="es">${opts([...new Set([...racks(b.store),b.shelf])],b.shelf)}</select></label><button class="go">Save changes</button><button type="button" data-del="${b.id}">Delete wrong entry</button><button type="button" id="cancel">Cancel</button></form>`);return}
+ else if(d.del){if(!d.sure){d.sure=1;t.textContent='Tap again to delete';return}
+  const b=db.batches.find(x=>x.id==d.del);db.edits.unshift({store:b.store,code:b.code,before:short(b.exp)+' × '+b.qty,after:'Deleted',by:me.name,on:plus(0)});db.batches=db.batches.filter(x=>x!==b);save();$('#dlg').close();toast('Entry deleted')}
+ else if(t.id==='repcsv'){const text=[['Supplier','Store',...COLS,'Days left','Status'].join('\t'),...groups().flatMap(([sup,l])=>l.map(b=>[sup,b.store,...cells(b),left(b.exp),LBL[stat(b)]].join('\t')))].join('\n');
+  (navigator.clipboard?.writeText(text)||Promise.reject()).then(()=>toast('Report copied. Paste it into Excel.'),()=>toast('Copying is blocked in this app. Try a browser.'));return}
+ else if(t.id==='reppdf'){exportPDF();return}
+ else if(t.id==='cancel'){$('#dlg').close();return}
+ else if(t.id==='reset'){db=seed();save();toast('Sample data reset')}
+ else if(t.id==='csv'){const text=['Store\tProduct\tBarcode\tShelf\tQty\tExpiry\tDays left\tShelf staff\tScanned by\tScan date\tUoM\tStatus',...scope().map(b=>[b.store,pname(b.code),b.code,b.shelf,b.qty,short(b.exp),left(b.exp),person(b),b.by,b.on?short(b.on):'',meta(b.code).uom,LBL[stat(b)]].join('\t'))].join('\n');
+  (navigator.clipboard?.writeText(text)||Promise.reject()).then(()=>toast('Report copied. Paste it into Excel.'),()=>toast('Copying is blocked in this app. Try a browser.'));return}
+ else return;
+ render();
+});
+function reportPDF(){
+ const X=[24,92,192,372,412,450,510,578,642,682],HEAD=['Store','Barcode','Product','UoM','Qty','Cost','Total AED','Expiry','Days','Status'],FILL={expired:'1 .80 .80',near:'1 .88 .50',safe:'.78 .93 .80'};
+ const clean=(s,n=99)=>String(s).replace(/[^\x20-\x7e]/g,'?').slice(0,n).replace(/[\\()]/g,'\\$&');
+ const pages=[];let out,y;
+ const text=(x,s,n,bold)=>out.push(`BT /F${bold?2:1} 8 Tf ${x} ${y} Td (${clean(s,n)}) Tj ET`);
+ const page=()=>{pages.push(out=[]);y=565;text(24,`Supplier report - ${store===ALL?'All my stores':store} - ${short(plus(0))} - ${fname(rep)}`,120,true);y-=18;HEAD.forEach((h,i)=>text(X[i],h,20,true));y-=14};
+ page();
+ for(const [sup,l] of groups()){if(y<50)page();text(24,`${sup}  (${l.length} entries, total AED ${money(total(l))})`,100,true);y-=13;
+  for(const b of l){if(y<30)page();const s=stat(b),c=cells(b);out.push(`${FILL[s]} rg ${X[9]-3} ${y-3} 80 11 re f 0 g`);
+   [[b.store,13],[c[0],18],[c[1],36],[c[2],7],[c[3],6],[c[4],11],[c[5],12],[c[6],10],[left(b.exp),6],[LBL[s],14]].forEach(([v,n],i)=>text(X[i],v,n));y-=13}
+  y-=4}
+ if(y<30)page();text(24,`Grand total AED ${money(total(groups().flatMap(g=>g[1])))}`,80,true);
+ const obj=['<</Type/Catalog/Pages 2 0 R>>','',`<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>`,`<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>`],kids=[];
+ for(const p of pages){const s=p.join('\n'),n=obj.length+1;kids.push(n+' 0 R');obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${n+1} 0 R>>`,`<</Length ${s.length}>>\nstream\n${s}\nendstream`)}
+ obj[1]=`<</Type/Pages/Kids[${kids.join(' ')}]/Count ${kids.length}>>`;
+ let pdf='%PDF-1.4\n';const at=obj.map((o,i)=>{const n=pdf.length;pdf+=`${i+1} 0 obj\n${o}\nendobj\n`;return n}),x=pdf.length;
+ return pdf+`xref\n0 ${obj.length+1}\n0000000000 65535 f \n${at.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<</Size ${obj.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`}
+async function exportPDF(){
+ const data=new Blob([reportPDF()],{type:'application/pdf'}),filename=`supplier-report-${plus(0)}.pdf`;
+ if(window.ShelfAndroid)return toast('PDF export is not available in the Android app yet. Use the web dashboard.');
+ try{const dl=await window.claude?.use?.('downloads');
+  if(dl)await dl.save({filename,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+ }catch(e){toast('PDF was not saved')}}
+const taken=(n,except)=>[ALL,...db.stores].some(x=>x!==except&&x.toLowerCase()===n.toLowerCase());
+function parseCSV(text){text=text.replace(/^\uFEFF/,'');const head=text.split('\n')[0],sep=head.includes('\t')?'\t':head.includes(';')&&!head.includes(',')?';':',';
+ const rows=[[]];let cell='',quoted=false;
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(quoted){if(c!=='"')cell+=c;else if(text[i+1]==='"'){cell+='"';i++}else quoted=false}
+  else if(c==='"'&&!cell)quoted=true;else if(c===sep){rows.at(-1).push(cell.trim());cell=''}
+  else if(c==='\n'){rows.at(-1).push(cell.trim());cell='';rows.push([])}else if(c!=='\r')cell+=c}
+ rows.at(-1).push(cell.trim());return rows.filter(r=>r.some(Boolean))}
+document.addEventListener('change',e=>{const t=e.target;
+ if(t.id==='store'){store=t.value;who='all';editUser=''}else if(t.id==='who')who=t.value;else if(t.id==='rep')rep=t.value;
+ else if(t.id==='act'){$('#rbywrap').hidden=!t.value;$('#rby').required=!!t.value;return}
+ else if(t.id==='file'){const f=t.files[0];if(!f)return;const rep2=$('#replace').checked;f.text().then(x=>{const next={},info={};let added=0,bad=0;parseCSV(x).forEach(([c,n,uom,cost,sup],i)=>{if(i===0&&/bar/i.test(c))return;const num=cost?Number(cost.replace(/,/g,'')):null;
+  if(!/^[0-9A-Za-z-]{4,30}$/.test(c)||!n||!uom||!sup||/^\d(\.\d+)?E\+/i.test(c)||num!==null&&!(num>=0)){bad++;return}next[c]=n;info[c]={uom,cost:num,sup};added++});
+  if(added){if(rep2){Object.assign(db.old,db.products);db.products=next}else Object.assign(db.products,next);Object.assign(db.info,info)}save();render();$('#result').textContent=added?`${added} products loaded. ${bad} rows skipped.`:'No valid rows found. Check the five columns. The list was not changed.'});return}
+ else if(t.dataset.shelf){(db.assign[store]||={})[t.dataset.shelf]=t.value;save();toast('Shelf assignment saved')}
+ else return;render()});
+document.addEventListener('input',e=>{const t=e.target;
+ if(t.id==='q'){q=t.value;if(tab==='Report')$('#results').innerHTML=reportRows();else if(tab==='History')$('#results').innerHTML=historyRows();else $('#list').innerHTML=items(scope(),store===ALL)}
+ else if(t.id==='code'){clearTimeout(timer);$('#info').textContent='';const c=t.value.trim();if(db.products[c])timer=setTimeout(found,400);else if(c.length>=8)timer=setTimeout(found,900)}
+ else if(t.form&&(t.form.id==='add'||t.form.id==='fix')){
+  if(t.classList.contains('dt')){const v=t.value=t.value.replace(/\D/g,''),k=t.id.slice(1);paint(t.form);
+   if(k==='YY'?v.length===4||v.length===2&&v!=='20':v.length===2&&+v>=1&&+v<=(k==='DD'?31:12))next(t)}
+  else paint(t.form)}});
+document.addEventListener('focusin',e=>{const t=e.target;if(t.classList.contains('dt')||t.id==='qty'||t.id==='eq')t.select()});
+function next(t){const f=[...t.form.querySelectorAll('input:not([type=hidden])')],n=f[f.indexOf(t)+1];if(n){n.focus();n.select()}}
+document.addEventListener('keydown',e=>{const t=e.target;if(!(e.key==='Enter'||e.key==='Tab'&&!e.shiftKey))return;
+ if(t.id==='code'){e.preventDefault();clearTimeout(timer);found()}
+ else if(t.classList.contains('dt')){const k=t.id.slice(1);if(k!=='YY'&&/^[1-9]$/.test(t.value))t.value='0'+t.value;paint(t.form);
+  if((t.value.length===2||t.value.length===4)&&(k==='YY'||+t.value>=1&&+t.value<=(k==='DD'?31:12))){e.preventDefault();next(t)}else if(e.key==='Enter')e.preventDefault()}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.id,v=i=>$('#'+i)?.value.trim()||'';
+ if(f==='login'){const u=db.users.find(x=>x.u===v('lu').toLowerCase()&&x.p===v('lp'));if(!u)return toast('Wrong username or PIN');if(!u.on)return toast('This user is blocked. Ask the developer.');me=u;tab=u.role==='Store Team'&&matchMedia('(max-width:640px)').matches?'Scan':'Dashboard';store=ALL;filter=who='all';q=''}
+ else if(f==='start'){ses={store,by:v('sby'),shelf:v('sshelf'),on:v('sdate')};$('#dlg').close()}
+ else if(f==='add'){if(!ses){askDetails();return}const code=v('code');
+  if(!code){toast('Scan a barcode first');$('#code').focus();return}
+  if(!db.products[code]){found();return toast('Barcode not in file')}
+  if(!checkForm(e.target))return;
+  const exp=readDate('x'),qty=+v('qty'),{shelf,by,on}=ses,same=db.batches.find(b=>b.store===store&&b.code===code&&b.exp===exp&&b.shelf===shelf&&b.by===by&&b.on===on);
+  if(same)same.qty+=qty;else db.batches.push({id:db.nid++,store,code,shelf,qty,exp,by,on});
+  clearTimeout(timer);last=code;
+  toast(left(exp)<0?'Saved. This date has already expired.':'Saved. Scan the next product.')}
+ else if(f==='fix'){if(!checkForm(e.target))return;const b=db.batches.find(x=>x.id==e.target.dataset.id),exp=readDate('e');
+  const before=`${short(b.exp)} × ${b.qty}, ${b.shelf}`;Object.assign(b,{exp,qty:+v('eq'),shelf:v('es')});db.edits.unshift({store:b.store,code:b.code,before,after:`${short(exp)} × ${b.qty}, ${b.shelf}`,by:me.name,on:plus(0)});$('#dlg').close();toast('Entry corrected')}
+ else if(f==='rm'){const b=db.batches.find(x=>x.id==e.target.dataset.id),n=+v('rq');db.log.unshift({...b,qty:n,action:v('act'),by:v('rby'),on:plus(0)});b.qty-=n;if(b.qty<1)db.batches=db.batches.filter(x=>x!==b);$('#dlg').close();toast('Removal recorded')}
+ else if(f==='user'){if(me.role!=='Developer')return;const login=v('ulogin').toLowerCase(),old=db.users.find(x=>x.u===editUser);if(!old&&db.users.some(x=>x.u===login))return toast('That username is taken');
+  const u={u:login,p:v('upin')||old?.p,name:v('uname'),role:v('urole'),on:v('uon')==='1',stores:[...document.querySelectorAll('[name=us]:checked')].map(x=>x.value)};
+  if(u.role!=='Developer'&&!u.stores.length)return toast('Choose at least one store');if(old&&old.u===me.u&&(!u.on||u.role!=='Developer'))return toast('You cannot remove your own developer access');
+  old?Object.assign(old,u):db.users.push(u);editUser='';toast('User saved')}
+ else if(f==='addstaff'){const l=db.staff[store]||=[];if(!l.includes(v('sname')))l.push(v('sname'));toast('Staff added')}
+ else if(f==='addshelf'){const l=db.shelves[store]||=[],h=v('hname');if(!h)return;if(!l.includes(h))l.push(h);toast('Shelf added')}
+ else if(e.target.classList.contains('rename')){if(me.role!=='Developer')return;const i=+e.target.dataset.i,a=db.stores[i],n=v('rn'+i);if(!n||n===a)return;if(taken(n,a))return toast('That store name is already used');
+  db.stores[i]=n;[...db.batches,...db.log,...db.edits].forEach(r=>{if(r.store===a)r.store=n});db.users.forEach(u=>u.stores=u.stores.map(x=>x===a?n:x));for(const m of [db.staff,db.shelves,db.assign]){m[n]=m[a]||(m===db.assign?{}:[]);delete m[a]}if(store===a)store=n;toast('Store name changed')}
+ else if(f==='addstore'){const s=v('stname');if(!s)return;if(taken(s))return toast('That store name is already used');db.stores.push(s);db.staff[s]=[];db.shelves[s]=[];toast('Store added. Add its shelves and staff, then give users access.')}
+ else if(f==='set'){const a=[...new Set(v('al').split(/[\s,]+/).filter(Boolean).map(Number))];if(!a.length||!a.every(n=>Number.isInteger(n)&&n>0&&n<=3650))return toast('Enter whole days, for example 30, 15, 7, 3, 1');db.alerts=a;filter=rep='all';toast('Alert days saved')}
+ save();render()});
+render();
+</script>
+
+</body></html>
